@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+export MACOSX_DEPLOYMENT_TARGET ?= 14.0
+CXX = clang++
+CC = clang
+CPPFLAGS = -Isrc -Ivendor/minilzo
+CXXFLAGS = -arch arm64 -std=c++17 -O2
+RUNTIME = $(filter-out src/main.cpp src/front_feedback.cpp src/front_movie.cpp src/front_music.cpp src/mod_extension.cpp src/native_vehicle_audio.cpp,$(wildcard src/*.cpp))
+OBJECTS = $(patsubst src/%.cpp,build/%.o,$(RUNTIME)) build/minilzo.o
+FRONT = build/viewer.o build/native_credentials.o build/mod_extension.o build/native_vehicle_audio.o build/front_music.o build/front_feedback.o build/front_movie.o
+FRAMEWORKS = -framework JavaScriptCore -framework Cocoa -framework QuartzCore -framework Metal -framework MetalKit -framework AudioToolbox -framework Accelerate
+.PHONY: all app release-zip test
+all: build/bfview
+app: build/bfview Info.plist
+	sh tools/package_client.sh
+release-zip: app
+	python3 tools/archive_client.py
+test: build/core-tests
+	./build/core-tests
+build:
+	mkdir -p $@
+build/ai_hosted_round.o: CXXFLAGS += -std=c++20
+build/%.o: src/%.cpp | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+build/%.o: src/%.mm | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -fobjc-arc -MMD -MP -c $< -o $@
+build/minilzo.o: vendor/minilzo/minilzo.c | build
+	$(CC) $(CPPFLAGS) -arch arm64 -O2 -MMD -MP -c $< -o $@
+build/libOpenBF42Movie.dylib: tools/build_front_movie.sh tools/front_movie_codec.c src/front_movie_codec.h | build
+	sh tools/build_front_movie.sh build
+build/bfview: $(FRONT) build/libOpenBF42Movie.dylib $(OBJECTS)
+	$(CXX) $(CXXFLAGS) $^ $(FRAMEWORKS) -Wl,-rpath,@executable_path -Wl,-rpath,@executable_path/../Frameworks -o $@
+build/core-tests.o: tests/core.cpp | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+build/core-tests: build/core-tests.o $(OBJECTS)
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+-include $(wildcard build/*.d)
+build/audio-test-output: tests/audio_test_output.cpp src/audio_test_output.hpp | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@
+.PHONY: audio-output-check
+audio-output-check: build/audio-test-output
+	env -u OPENBF42_TEST_SILENT ./build/audio-test-output
+	env -u OPENBF42_TEST_SILENT ./build/audio-test-output silent --front-menu-check
+	OPENBF42_TEST_SILENT=1 ./build/audio-test-output silent

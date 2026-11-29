@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "vehicle_console_enums.hpp"
+#include "land_sea_controls.hpp"
+#include "soldier_look.hpp"
+#pragma STDC FP_CONTRACT OFF
+namespace bf {
+int vehicleCategory(const VehicleNode& pco) {
+    demand(pco.type=="playercontrolobject","Input map requires the selected PlayerControlObject");
+    // Template constructor 0x15923c..159260 initializes category+0x23c to0.
+    auto found=pco.properties.find("setvehiclecategory");
+    if(found==pco.properties.end())return 0;
+    return originalVehicleCategoryValue(found->second);
+}
+VehicleControlMap vehicleControlMap(const VehicleNode& pco) {
+    const int category=vehicleCategory(pco);
+    if(category<=1)return VehicleControlMap::LandSea;
+    if(category==2)return VehicleControlMap::Air;
+    // Retail category3 requests an empty control-map name. Its lookup failure
+    // behavior is not connected: report it rather than silently using Air.
+    throw std::runtime_error("Unsupported original vehicle category: "+pco.properties.at("setvehiclecategory"));
+}
+VehicleTurretInput sampleLandSeaControls(const LandSeaControlKeys& keys,float dx,float dy,
+    float dt,float sensitivity,bool invert) {
+    // ControlMap::buttonsToAxis 0x29f91c: positive key wins. Constructor
+    // rise/fall .001s reaches the target in one original 30 Hz sample.
+    demand(dt==1.f/30,"LandSea key helper requires original fixed 30 Hz input interval");
+    auto axis=[](bool positive,bool negative){return positive?1.f:(negative?-1.f:0.f);};
+    return {axis(keys.forward,keys.back),axis(keys.right,keys.left),axis(keys.arrowUp,keys.arrowDown),0,
+        soldierMouseAxis(dx,dt,sensitivity,false),soldierMouseAxis(dy,dt,sensitivity,invert)};
+}
+VehicleControlSample sampleVehicleControls(VehicleControlMap map,const AircraftControlKeys& keys,
+    float dx,float dy,float dt,float sensitivity,bool invert) {
+    if(map==VehicleControlMap::Air) {
+        auto air=sampleAircraftControls(keys,dx,dy,dt,sensitivity,invert);
+        return {{air.flight.throttle,air.flight.yaw,air.flight.pitch,air.flight.roll,air.lookX,air.lookY},air.freeLook};
+    }
+    return {sampleLandSeaControls({keys.forward,keys.back,keys.right,keys.left,keys.arrowUp,keys.arrowDown},
+        dx,dy,dt,sensitivity,invert),false};
+}
+}

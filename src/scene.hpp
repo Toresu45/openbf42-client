@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include "vfs.hpp"
+#include "collision_mesh.hpp"
+#include "geometry_bounds.hpp"
+#include "supply_depot_definition.hpp"
+#include <simd/simd.h>
+#include <map>
+namespace bf {
+using V3=simd::float3;using V2=simd::float2;using M4=simd::float4x4;
+struct MeshVertex {V3 position,normal;V2 uv;V2 spriteOffset={0,0};};
+struct MeshPart {
+    std::string material,texture;std::vector<MeshVertex> vertices;std::vector<uint32_t> indices;
+    // Authored StandardMesh/Default states. Existing scenery keeps its prior
+    // defaults; vehicle RS loading fills these without a vehicle-name branch.
+    bool transparent=false,twoSided=false,depthWrite=true,lighting=true,environmentMap=false;
+    // TreeMesh group 1 is solid even when its texture contains zero alpha.
+    // Other scenery retains the existing cutout path pending full RS recovery.
+    // Typed StandardMesh material parameters, before fixed-function lighting.
+    bool standardMaterial=false,lightingSpecular=false;
+    simd::float3 materialDiffuse={1,1,1},materialSpecular={1,1,1};
+    float materialSpecularPower=20;
+    bool alphaTest=true;
+    float alphaTestRef=.45f; // Tree preview default; StandardMesh RS retains its original reference.
+    // ShaderManager::load fallback for an absent subshader, not a substituted
+    // texture. The renderer uses its authored DefaultShader solid color.
+    bool defaultShader=false;
+};
+struct Triangle {V3 a,b,c;uint16_t material=0;};
+struct Mesh {
+    GeometryBounds bounds; // Serialized geometry bounds; no instance scale applied.
+    std::vector<MeshPart> parts;
+    std::vector<Triangle> collision; // LOD zero, used by the provisional viewer.
+    std::vector<CollisionMeshData> collisionLods; // Serialized order, no LOD selection implied.
+    size_t omittedInvalidUvTriangles=0; // Optional partial rendering projection only.
+};
+enum class NonfiniteMeshUv { Reject,PreserveOriginal };
+Mesh decodeStandardMesh(const Bytes& bytes,bool omitInvalidUvTriangles=false,
+                        NonfiniteMeshUv nonfiniteUv=NonfiniteMeshUv::Reject);
+Mesh decodeTreeMesh(const Bytes& bytes);
+struct Placement {
+    std::string name;V3 position={0,0,0},rotation={0,0,0},scale={1,1,1};
+    bool hasGeometryScale=false; // An explicit unit scale also replaces the mesh template's scale.
+};
+std::vector<Placement> parsePlacements(const std::string& text);
+M4 transform(V3 position,V3 rotation,V3 scale={1,1,1});
+M4 placementTransform(V3 position,V3 rotation,V3 scale={1,1,1});
+struct Instance {
+    std::string mesh;M4 matrix;std::string object={};bool ladder=false;
+    // Original object-template identity/type survive the flattened render list.
+    // IDs are local to this Scene; nested children have their own object ID.
+    std::string type={};uint64_t objectId=0,rootId=0;
+    float obstacleDamage=5; // ObstacleTemplate constructor, 0x153688.
+    // Rendering/collision projection of a retained scenery object. A moving
+    // instance is kept out of the renderer's immutable, world-space batches.
+    size_t sceneObject=SIZE_MAX;
+    V3 meshScale={1,1,1};
+    bool moving=false;
+    uint64_t poseRevision=0;
+    uint32_t collisionGroups=0;
+    V3 meshTemplateScale={1,1,1}; // Scale associated with the mesh's file bounds before placement.
+};
+struct Collider {V3 low,high;std::vector<Triangle> triangles;size_t sceneInstance=SIZE_MAX;};
+struct SceneObject {
+    std::string name,type,source;
+    uint64_t objectId=0,rootId=0;
+    int parent=-1;
+    M4 relative=matrix_identity_float4x4,world=matrix_identity_float4x4;
+    std::map<std::string,std::string> properties;
+    std::vector<std::string> soundScripts;
+    // These template setters have order-dependent bounds, so a final scalar
+    // property map cannot represent the original AreaObject declaration.
+    std::vector<std::pair<std::string,std::string>> areaCommands;
+};
+struct SupplyDepotPlacement {
+    std::string name,source;
+    SupplyDepotDefinition definition;
+    M4 world=matrix_identity_float4x4;
+    uint64_t objectId=0,rootId=0;
+    bool ancestorHasArmor=false;
+};
+struct SceneAiHierarchy {
+    std::string aiTemplate;
+    std::vector<std::string> children; // all authored LODs, including invisible children
+    std::string type;
+};
+using SceneAiHierarchies=std::map<std::string,SceneAiHierarchy>;
+struct Scene {
+    std::map<std::string,Mesh> meshes;
+    std::vector<Instance> instances;
+    std::vector<Collider> colliders;
+    std::map<std::string,size_t> skipped;
+    size_t placementCount=0;
+    std::vector<SupplyDepotPlacement> supplies;
+    SceneAiHierarchies aiHierarchy;
+    std::map<std::string,uint32_t> lodSelectorClasses;
+    std::map<std::string,std::string> authoredMeshFiles;
+    std::vector<SceneObject> objects; // Parent-first order; geometryless nodes included.
+    uint64_t poseSerial=0;
+    std::vector<std::string> environmentSoundScripts; // Executed loads; last replaces earlier.
+    std::vector<std::string> scriptDiagnostics;
+    const M4& objectWorld(uint64_t objectId) const;
+    static Scene load(Vfs& assets,const std::string& prefix);
+    // Conservative upright capsule against static collision triangles; no full game physics.
+    V3 moveCapsule(V3 feet,V3 delta,float radius=0.35f,float height=1.8f) const;
+    bool canOccupy(V3 feet,float radius,float height) const;
+    float floorAt(V3 feet,float fallback) const;
+};
+}

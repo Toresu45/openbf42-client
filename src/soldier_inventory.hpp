@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include "hand_weapon.hpp"
+#include "bundle_child_variant.hpp"
+namespace bf {
+struct SoldierKitWorldGeometry;
+struct SoldierKitGeometryCatalog;
+struct SoldierKitPartDefinition {
+    std::string type,source,bone,geometry;
+    size_t sourceLine=0;
+    int copyLinksCount=0;
+    struct Child {std::string name,type,geometry;M4 relative=matrix_identity_float4x4;};
+    std::vector<Child> children;
+};
+struct SoldierKitDefinition {
+    std::string name,source,type;
+    unsigned team=0;
+    float timeToLiveAfterDeath=30; // KitTemplate0xf36ec, authored setter0x82460c.
+    std::vector<std::string> weaponIcons;
+    struct WornPart {std::string base;unsigned variants;size_t precedingItems;};
+    std::vector<WornPart> kitParts;
+    std::map<int,std::string> items;
+    struct WeaponVariants {std::string base;unsigned count;};
+    std::map<int,WeaponVariants> weaponVariants;
+    std::map<int,M4> itemRelative;
+    std::vector<int> priority;
+    int itemType=-1; // ItemTemplate+0x1a0; matched against the soldier container.
+    std::shared_ptr<const SoldierKitWorldGeometry> worldGeometry;
+    // Resolved from the same ordered declaration stream as the Kit.
+    std::map<std::string,SoldierKitPartDefinition> kitPartDefinitions;
+    // SimpleObjectTemplate::getAITemplate: case-sensitive KitTemplate lookup.
+    // This is distinct from the Kit item type and its ObjectTemplate name.
+    std::string aiTemplate;
+};
+// Restricted authored Kit/HandFireArms projection, with explicit diagnostics.
+// This does not claim original ordered CON execution or drop-in mod support.
+struct SoldierInventoryCatalog {
+    std::map<std::string,SoldierKitDefinition> kits;
+    std::map<std::string,HandWeaponDefinition> items;
+    std::vector<std::string> issues;
+    // Original manager rejections continue without replacing a declaration.
+    std::vector<std::string> consoleWarnings;
+    std::shared_ptr<const SoldierKitGeometryCatalog> geometryDeclarations;
+    static SoldierInventoryCatalog load(Vfs&,const std::vector<std::string>& kitNames);
+    VehicleModels weaponProjection() const;
+};
+class SoldierInventory {
+    const SoldierInventoryCatalog& definitions_;
+    const VehicleWeaponCatalog& weapons_;
+    const SoldierKitDefinition* kit_=nullptr;
+    std::map<int,std::unique_ptr<HandWeaponState>> items_;
+    int selected_=-1;
+    std::vector<std::string> wornPartNames_;
+    std::function<void(int)> selectionObserver_;
+    std::function<void(HandWeaponState&)> itemCreated_,itemRemoving_;
+    ObjectNode* objectOwner_=nullptr;
+    ObjectNode* objectKit_=nullptr;
+    ParticleRandom* sharedRandom_;
+    unsigned ownedBundleOrdinal_=originalInitialBundleVariantOrdinal;
+    unsigned* bundleOrdinal_=&ownedBundleOrdinal_;
+    void clearItems();
+public:
+    SoldierInventory(const SoldierInventoryCatalog&,const VehicleWeaponCatalog&,unsigned* sharedBundleOrdinal=nullptr,ParticleRandom* sharedRandom=nullptr);
+    ~SoldierInventory();
+    const auto& geometryDeclarations()const{return definitions_.geometryDeclarations;}
+    // Bind before first pickup. Hooks follow actual item lifetime, including
+    // retention inside a dropped Kit; changing player/selection is not removal.
+    void observeItems(std::function<void(HandWeaponState&)> created,std::function<void(HandWeaponState&)> removing);
+    // Construct actual items without equipping them. World callers publish
+    // Kit ownership and deliver the original AI update before pickupRetained.
+    void constructKitItems(const std::string& kit);
+    // The live Kit root must exist before original pickup removes its children.
+    // This binds persistent poses without manufacturing geometry/grid objects.
+    void constructItemObjectPoses(ObjectNode& actualKitRoot);
+    void bindItemObjectOwner(ObjectNode& actualSoldier);
+    bool hasItemObjectPoses() const{return objectKit_!=nullptr;}
+    void putItemObjectsInKit(ObjectNode& actualKitRoot);
+    void pickup(const std::string& kit,double worldTime,
+        const std::function<uint32_t()>& resetAnimationDefaults={});
+    // Reattach the same dropped Kit's item instances. This does not construct
+    // weapons, refill ammunition, reset deviation, or replace projectile pools.
+    // World ownership/reparenting and deferred TTL cancellation remain callers.
+    void pickupRetained(double worldTime,uint32_t lowerFlags=0,
+        const std::function<uint32_t()>& resetAnimationDefaults={},
+        const std::function<void()>& beforeEnable={});
+    bool select(int index,uint32_t lowerFlags,double worldTime,unsigned recoilRemaining=0);
+    // BFSoldier numbered messages 10..17. Message 13 also tries the
+    // detonator when enabling slot 4 did not leave the explosive pack active.
+    void selectNumbered(int slot,uint32_t lowerFlags,double worldTime,unsigned recoilRemaining);
+    bool selectBestLoaded(uint32_t lowerFlags,double worldTime,unsigned recoilRemaining=0);
+    void disable(double worldTime);
+    void observeSelection(const std::function<void(int)>& f){selectionObserver_=f;}
+    HandWeaponState* selectedItem();
+    const HandWeaponState* selectedItem() const;
+    const SoldierKitDefinition* kit() const{return kit_;}
+    int selectedIndex() const{return selected_;}
+    const auto& wornPartNames() const{return wornPartNames_;}
+    V3 handOffsetTarget() const;
+    std::string itemName() const;
+    const std::map<int,std::unique_ptr<HandWeaponState>>& items() const{return items_;}
+    void update(float dt,float fps=30,const std::function<void()>& forwardEjectMessage={},
+        const VehicleWeaponUpdateCallbacks* callbacks=nullptr);
+};
+}

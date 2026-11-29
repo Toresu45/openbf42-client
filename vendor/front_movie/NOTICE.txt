@@ -1,0 +1,19 @@
+OpenBF42 menu movie decoder
+
+libOpenBF42Movie.dylib contains parts of FFmpeg 7.1.5, copyright the FFmpeg
+developers, built under the GNU Lesser General Public License version 2.1
+or later. See COPYING.LGPLv2.1 and the copyright headers in the source.
+The FFmpeg Bink video decoder is by Kostya Shishkov.
+
+The packaged application includes the complete, unmodified FFmpeg source
+archive, our C adapter and the build recipe in Resources/FFmpeg. The client
+loads this replaceable library from Contents/Frameworks. Source release:
+https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz
+SHA-256: de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f
+
+To rebuild from a packaged copy using Apple's command-line developer tools:
+    cd Contents/Resources/FFmpeg
+    sh build_front_movie.sh /path/to/writable/output
+Copy the resulting libOpenBF42Movie.dylib into Contents/Frameworks of your
+local application copy. For an ad hoc signed build, sign the modified app
+with codesign --force --deep --sign -.

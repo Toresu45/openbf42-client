@@ -1,0 +1,15 @@
+/build/
+.DS_Store
+__pycache__/
+[Dd]ata/
+[Mm]ods/
+*.app/
+*.exe
+*.dll
+*.rfa
+*.dmg
+*.iso
+*.zip
+*.pcap*
+cdkeys.txt
+.env

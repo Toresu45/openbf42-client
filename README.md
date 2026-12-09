@@ -6,6 +6,60 @@ Play **Battlefield 1942** natively on an Apple Silicon Mac. OpenBF42 uses Metal 
 
 **[Download the Apple Silicon app](https://github.com/Toresu45/openbf42-client/releases/download/v0.50.67/OpenBF42-Client-215-arm64.zip)** · [Installation guide](INSTALL.md) · [Release notes](https://github.com/Toresu45/openbf42-client/releases/tag/v0.50.67)
 
+## Screenshots
+
+<p>
+<a href="https://openbf42.com/assets/screenshots/bocage-windmill.webp"><img src="https://openbf42.com/assets/screenshots/bocage-windmill-thumb.webp" alt="Online Play 1" width="360"></a>
+<a href="https://openbf42.com/assets/screenshots/desertshield-airfield-flight.webp"><img src="https://openbf42.com/assets/screenshots/desertshield-airfield-flight-thumb.webp" alt="Desert Combat Mod 3" width="360"></a>
+</p>
+
+<details>
+<summary>View 16 more screenshots</summary>
+
+<p>
+<a href="https://openbf42.com/assets/screenshots/player-profile.webp"><img src="https://openbf42.com/assets/screenshots/player-profile-thumb.webp" alt="Profile Selection" width="360"></a>
+<a href="https://openbf42.com/assets/screenshots/legacy-server-browser.webp"><img src="https://openbf42.com/assets/screenshots/legacy-server-browser-thumb.webp" alt="Server Browser" width="360"></a>
+</p>
+
+<p>
+<a href="https://openbf42.com/assets/screenshots/bocage-loading.webp"><img src="https://openbf42.com/assets/screenshots/bocage-loading-thumb.webp" alt="Loading Game" width="360"></a>
+<a href="https://openbf42.com/assets/screenshots/bocage-deployment.webp"><img src="https://openbf42.com/assets/screenshots/bocage-deployment-thumb.webp" alt="Online Play Minimap" width="360"></a>
+</p>
+
+<p>
+<a href="https://openbf42.com/assets/screenshots/bocage-armor.webp"><img src="https://openbf42.com/assets/screenshots/bocage-armor-thumb.webp" alt="Online Play 2" width="360"></a>
+<a href="https://openbf42.com/assets/screenshots/bocage-village.webp"><img src="https://openbf42.com/assets/screenshots/bocage-village-thumb.webp" alt="Online Play 3" width="360"></a>
+</p>
+
+<p>
+<a href="https://openbf42.com/assets/screenshots/bocage-river-flight.webp"><img src="https://openbf42.com/assets/screenshots/bocage-river-flight-thumb.webp" alt="Online Play 4" width="360"></a>
+<a href="https://openbf42.com/assets/screenshots/desertshield-briefing.webp"><img src="https://openbf42.com/assets/screenshots/desertshield-briefing-thumb.webp" alt="Desert Combat Mod 1" width="360"></a>
+</p>
+
+<p>
+<a href="https://openbf42.com/assets/screenshots/desertshield-a10.webp"><img src="https://openbf42.com/assets/screenshots/desertshield-a10-thumb.webp" alt="Desert Combat Mod 2" width="360"></a>
+<a href="https://openbf42.com/assets/screenshots/desertshield-helicopter.webp"><img src="https://openbf42.com/assets/screenshots/desertshield-helicopter-thumb.webp" alt="Desert Combat Mod 4" width="360"></a>
+</p>
+
+<p>
+<a href="https://openbf42.com/assets/screenshots/adak-island-destroyer.webp"><img src="https://openbf42.com/assets/screenshots/adak-island-destroyer-thumb.webp" alt="Forgotten Hope Mod 1" width="360"></a>
+<a href="https://openbf42.com/assets/screenshots/adak-island-dockside.webp"><img src="https://openbf42.com/assets/screenshots/adak-island-dockside-thumb.webp" alt="Forgotten Hope Mod 2" width="360"></a>
+</p>
+
+<p>
+<a href="https://openbf42.com/assets/screenshots/highway-starting-grid.webp"><img src="https://openbf42.com/assets/screenshots/highway-starting-grid-thumb.webp" alt="Interstate 82 Mod 1" width="360"></a>
+<a href="https://openbf42.com/assets/screenshots/highway-deployment.webp"><img src="https://openbf42.com/assets/screenshots/highway-deployment-thumb.webp" alt="Interstate 82 Mod 2" width="360"></a>
+</p>
+
+<p>
+<a href="https://openbf42.com/assets/screenshots/apocalypse-now-coast.webp"><img src="https://openbf42.com/assets/screenshots/apocalypse-now-coast-thumb.webp" alt="Eve of Destruction Mod 1" width="360"></a>
+<a href="https://openbf42.com/assets/screenshots/apocalypse-now-helicopters.webp"><img src="https://openbf42.com/assets/screenshots/apocalypse-now-helicopters-thumb.webp" alt="Eve of Destruction Mod 2" width="360"></a>
+</p>
+
+</details>
+
+[View the gallery on openbf42.com](https://openbf42.com/#screenshots)
+
 ## Install and play
 
 1. Extract **OpenBF42 Client.app** from the ZIP and move it to a permanent, writable folder such as **Applications → OpenBF42**.

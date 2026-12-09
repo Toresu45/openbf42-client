@@ -6,6 +6,9 @@ Play **Battlefield 1942** natively on an Apple Silicon Mac. OpenBF42 uses Metal 
 
 **[Download the Apple Silicon app](https://github.com/Toresu45/openbf42-client/releases/download/v0.50.67/OpenBF42-Client-215-arm64.zip)** · [Installation guide](INSTALL.md) · [Release notes](https://github.com/Toresu45/openbf42-client/releases/tag/v0.50.67)
 
+[![Listed on Decomp Buddy](https://decompbuddy.com/badge.svg)](https://decompbuddy.com/games/battlefield-1942-pc-windows)
+[![Install With Decomp Buddy](https://decompbuddy.com/install-button.svg)](https://decompbuddy.com/games/battlefield-1942-pc-windows?install)
+
 ## Screenshots
 
 <p>

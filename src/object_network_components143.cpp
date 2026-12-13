@@ -15,6 +15,7 @@ std::optional<ObjectNetworkableClassInfo> originalClientNetworkClass150(uint32_t
         case SimpleObjectNetworkable::classId:return ObjectNetworkableClassInfo{id,0x80c938};
         case RotationalNetworkable150::classId:return ObjectNetworkableClassInfo{id,0x80c6e8};
         case FirearmNetworkable151::classId:return ObjectNetworkableClassInfo{id,0x80b840};
+        case ItemNetworkable237::classId:return ObjectNetworkableClassInfo{id,0x80c180};
         case KitNetworkable152::classId:return ObjectNetworkableClassInfo{id,0x80bc1c};
         case SpringNetworkable151::classId:return ObjectNetworkableClassInfo{id,0x80c30c};
         case EngineNetworkable150::classId:return ObjectNetworkableClassInfo{id,0x80b528};
@@ -56,6 +57,12 @@ void ObjectNetworkComponents143::construct(ObjectNode& object){
         auto* rotation=owner->rotational();
         demand(rotation&&d->rotational,"Rotational network initialization requires an actual rotational owner");
         if(auto part=RotationalNetworkable150::attach(object,d->networkableInfo,services_,*rotation,*d->rotational))
+            parts_.emplace(&object,std::move(part));
+        return;
+    }
+    if(d->flag){
+        auto* item=owner->flagItem();demand(item,"Flag network initialization requires the concrete inventory item");
+        if(auto part=ItemNetworkable237::attach(object,d->networkableInfo,services_,*item,*d->flag))
             parts_.emplace(&object,std::move(part));
         return;
     }

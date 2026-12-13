@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The volumetric clouds on the CPU: the look the user chose, the cloud field a map's picture
+// becomes (the hills and the noise the GPU textures are made from), and the density at a point,
+// sampled the same way the shader samples it. Written for this client.
+// docs/superpowers/specs/2026-12-04-ios-volumetric-clouds-design.md
+#pragma once
+#include "cloud_coverage.hpp"
+#include <cstdint>
+#include <simd/simd.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <functional>
+#include <vector>
+
+// The shared maths (src/volumetric_clouds.inc) as C++.
+namespace bf::clouds {
+using simd::float2;using simd::float3;
+using std::floor;using std::sqrt;using std::pow;using std::exp;using std::abs;
+inline float2 cloudVec2(float x,float y){float2 v;v.x=x;v.y=y;return v;}
+inline float3 cloudVec3(float x,float y,float z){float3 v;v.x=x;v.y=y;v.z=z;return v;}
+#define OPENBF42_VOLUMETRIC_CLOUDS(...) __VA_ARGS__
+#include "volumetric_clouds.inc"
+#undef OPENBF42_VOLUMETRIC_CLOUDS
+}
+
+namespace bf {
+// The look the user chose from the PC previews ("spacing D", "1.5km"): the design's numbers.
+struct VolumetricCloudLook {
+    static constexpr float grow=10,blur=13;      // pixels of a 256-pixel picture
+    static constexpr float clearShare=.3f,clearPeriod=60000; // about 30% of the sky clear, in stretches kilometres across
+    static constexpr float thickness=1375; // reference thickness used to scale the noise and lighting
+    static constexpr float shapePeriod=2214,detailPeriod=474; // metres the noise repeats over: puffs, wisps
+    static constexpr float extinction=.015f;     // light lost per metre at full density
+    static constexpr float fadeStart=10000,fadeEnd=60000;
+    static constexpr float noiseCells=8;
+    static constexpr int noiseSize=64;
+    static constexpr float fillPeriod=9000; // the patches that fill in a cloudier sky (Clean sky, matched clouds)
+    // 0.11.2: the share of each frame in the clouds' running picture (the rest is the last frames,
+    // found where the last camera saw them), and the room around the camera they are never drawn
+    // in front of, in metres.
+    static constexpr float historyShare=.1f,clearAround=40; // 0.12.0: lower, with the smoothing pass's neighbourhood clip; the same inside the layer
+    static constexpr float jump=50; // metres the camera moves in one frame that mean a new view (a respawn), not flight
+    static constexpr int layoutPictures=4; // the hills are laid out again over a square this many pictures wide
+};
+// How much cloud, from how much of a map's painted sky is cloud. Wake's 45% is the look the user
+// chose: more cover clears less sky, grows the patches and, past Wake's, fills in between; less
+// clears more.
+struct CloudAmount {float clearShare=.3f,grow=10,fill=0;};
+inline CloudAmount cloudAmount(float cover){
+    constexpr float wake=.45f;
+    return {std::clamp(.3f+(wake-cover),0.f,.85f),std::clamp(10*(.5f+.5f*cover/wake),4.f,30.f),std::clamp((cover-wake)/.3f,0.f,1.f)};
+}
+// One z slice of the noise texture: cloudBillow at the texel centres of an n-wide tiling cube.
+inline void fillCloudNoiseSlice(std::vector<float>& noise,int n,int z){
+    const float cells=VolumetricCloudLook::noiseCells;
+    for(int y=0;y<n;++y)for(int x=0;x<n;++x)
+        noise[(size_t(z)*n+y)*n+x]=clouds::cloudBillow(clouds::cloudVec3((x+.5f)/n*cells,(y+.5f)/n*cells,(z+.5f)/n*cells),cells);
+}
+// A picture larger than 256 pixels (an HD set's) is averaged down to 256 first: the 13-pixel blur
+// leaves no finer detail, the look was tuned at 256, and the blur's cost stays the same.
+inline std::vector<float> cloudPictureAt256(const std::vector<float>& alpha,int size){
+    if(size<=256)return alpha;
+    std::vector<float> out(256*256,0.f);
+    for(int y=0;y<256;++y)for(int x=0;x<256;++x){
+        const int x0=x*size/256,x1=std::max(x0+1,(x+1)*size/256),y0=y*size/256,y1=std::max(y0+1,(y+1)*size/256);
+        float sum=0;for(int j=y0;j<y1;++j)for(int i=x0;i<x1;++i)sum+=alpha[size_t(j)*size+i];
+        out[size_t(y)*256+x]=sum/float((x1-x0)*(y1-y0));
+    }
+    return out;
+}
+// The picture repeats every tile, so read as it is the same clouds line up picture after picture.
+// The hills are laid out again over a square VolumetricCloudLook::layoutPictures pictures wide: each
+// point reads the picture pushed sideways by a slow noise (up to about a tenth of a picture), and a
+// second noise picks between that and a reading turned 37 degrees and a fifth smaller (where both
+// meet, the taller of the two, lowered), so
+// neighbouring pictures get different clouds in different places. Heights are not touched. The
+// square still tiles: the noises repeat with it, and the turn (4/5, 3/5, times 5/4) takes its sides
+// onto whole pictures. forEach(count, work) may run the rows in parallel.
+inline std::vector<float> cloudLayout(const std::vector<float>& hills,int size,const std::function<void(int,const std::function<void(int)>&)>& forEach={}){
+    constexpr int pictures=VolumetricCloudLook::layoutPictures;static_assert(pictures%4==0,"the turn needs whole pictures");
+    const int n=size*pictures;std::vector<float> out(size_t(std::max(n,0))*std::max(n,0),0.f);
+    if(size<=0||hills.size()!=size_t(size)*size)return out;
+    auto at=[&](float u,float v){ // as Metal samples a linear, repeating texture
+        const float x=u*size-.5f,y=v*size-.5f;const int x0=int(std::floor(x)),y0=int(std::floor(y));const float fx=x-x0,fy=y-y0;
+        auto h=[&](int i,int j){i=((i%size)+size)%size;j=((j%size)+size)%size;return hills[size_t(j)*size+i];};
+        return (h(x0,y0)*(1-fx)+h(x0+1,y0)*fx)*(1-fy)+(h(x0,y0+1)*(1-fx)+h(x0+1,y0+1)*fx)*fy;
+    };
+    const std::function<void(int)> row=[&](int j){
+        using clouds::cloudValueNoise;using clouds::cloudVec3;
+        for(int i=0;i<n;++i){
+            const float u=(i+.5f)/size,v=(j+.5f)/size; // in pictures
+            const float a=u+(cloudValueNoise(cloudVec3(u,v,1.7f),pictures)-.5f)*.3f,b=v+(cloudValueNoise(cloudVec3(u,v,5.3f),pictures)-.5f)*.3f;
+            const float first=at(a,b),turned=at((a*.8f-b*.6f)*1.25f+.37f,(a*.6f+b*.8f)*1.25f+.61f);
+            const float pick=clouds::cloudSmooth(clouds::cloudSaturate((cloudValueNoise(cloudVec3(u*1.5f,v*1.5f,3.1f),pictures*1.5f)-.4f)/.2f));
+            const float x=first-pick*.4f,y=turned-(1-pick)*.4f; // where both meet, the taller wins (rounded): whole clouds, no faint doubles
+            out[size_t(j)*n+i]=std::max(0.f,(x+y+std::sqrt((x-y)*(x-y)+.15f*.15f))*.5f-.075f);
+        }
+    };
+    if(forEach)forEach(n,row);else for(int j=0;j<n;++j)row(j);
+    return out;
+}
+struct CloudField {
+    int pictureSize=0,noiseSize=0,hillsSize=0;
+    std::vector<float> hills,noise; // hillsSize^2 (the picture laid out over several) and noiseSize^3, both tiling
+    float bottomHeight=0,topHeight=1,scale=1,tile=1,hillsPeriod=1,driftX=0,driftZ=0;
+    float shapePeriod=1,detailPeriod=1,clearPeriod=1,fillPeriod=1,extinction=0,fadeStart=0,fadeEnd=0;
+    float clearShare=VolumetricCloudLook::clearShare,fill=0;
+    float bottom() const{return bottomHeight;}
+    float top() const{return topHeight;}
+    float thickness() const{return topHeight-bottomHeight;}
+    // A square picture's alpha becomes the hills; anything else leaves the field empty (no clouds).
+    static CloudField make(const std::vector<float>& alpha,int pictureSize,float tiling,simd::float2 speed,
+                           float bottom,float top,const CloudAmount& amount={},
+                           int noiseSize=VolumetricCloudLook::noiseSize,const std::function<void(int,const std::function<void(int)>&)>& forEach={}){
+        using Look=VolumetricCloudLook;CloudField f;
+        if(!std::isfinite(bottom)||!std::isfinite(top)||top<=bottom||!(tiling>0))return f;
+        f.bottomHeight=bottom;f.topHeight=top;
+        const float k=f.thickness()/Look::thickness;f.scale=k;
+        // Use the flat layer's projection at the new altitude. Its authored UVs add
+        // wind*time, while the volume samples world position minus displacement.
+        f.tile=12*(bottom+top)*.5f/tiling;f.hillsPeriod=f.tile*Look::layoutPictures;
+        f.driftX=-speed.x*f.tile;f.driftZ=-speed.y*f.tile;
+        f.shapePeriod=Look::shapePeriod*k;f.detailPeriod=Look::detailPeriod*k;f.clearPeriod=Look::clearPeriod*k;f.fillPeriod=Look::fillPeriod*k;
+        f.extinction=Look::extinction/k;f.fadeStart=Look::fadeStart*k;f.fadeEnd=Look::fadeEnd*k;
+        f.clearShare=amount.clearShare;f.fill=amount.fill;
+        if(pictureSize<=0||alpha.size()!=size_t(pictureSize)*size_t(pictureSize)||noiseSize<=0)return f;
+        const int size=std::min(pictureSize,256);const float pixels=size/256.f;
+        f.pictureSize=size; // grown by the amount, blurred by 8 + half of it (13 at the approved 10)
+        f.hills=cloudLayout(cloudHills(cloudPictureAt256(alpha,pictureSize),size,(8+amount.grow*.5f)*pixels,int(amount.grow*pixels+.5f)),size,forEach);
+        f.hillsSize=size*Look::layoutPictures;
+        f.noiseSize=noiseSize;f.noise.assign(size_t(noiseSize)*noiseSize*noiseSize,0.f);
+        const std::function<void(int)> slice=[&](int z){fillCloudNoiseSlice(f.noise,noiseSize,z);};
+        if(forEach)forEach(noiseSize,slice);else for(int z=0;z<noiseSize;++z)slice(z);
+        cloudStretch(f.noise);
+        return f;
+    }
+    // Sampled as Metal samples a linear, repeating texture: texel centres at (i + 0.5) / size.
+    float hillAt(float u,float v) const{
+        const int n=hillsSize;
+        const float x=u*n-.5f,y=v*n-.5f;const int x0=int(std::floor(x)),y0=int(std::floor(y));const float fx=x-x0,fy=y-y0;
+        auto at=[&](int i,int j){i=((i%n)+n)%n;j=((j%n)+n)%n;return hills[size_t(j)*n+i];};
+        return (at(x0,y0)*(1-fx)+at(x0+1,y0)*fx)*(1-fy)+(at(x0,y0+1)*(1-fx)+at(x0+1,y0+1)*fx)*fy;
+    }
+    float noiseAt(float u,float v,float w) const{
+        const int n=noiseSize;const float x=u*n-.5f,y=v*n-.5f,z=w*n-.5f;
+        const int x0=int(std::floor(x)),y0=int(std::floor(y)),z0=int(std::floor(z));const float fx=x-x0,fy=y-y0,fz=z-z0;
+        auto at=[&](int i,int j,int k){i=((i%n)+n)%n;j=((j%n)+n)%n;k=((k%n)+n)%n;return noise[(size_t(k)*n+j)*n+i];};
+        auto lerp=[](float a,float b,float t){return a+(b-a)*t;};
+        return lerp(lerp(lerp(at(x0,y0,z0),at(x0+1,y0,z0),fx),lerp(at(x0,y0+1,z0),at(x0+1,y0+1,z0),fx),fy),
+                    lerp(lerp(at(x0,y0,z0+1),at(x0+1,y0,z0+1),fx),lerp(at(x0,y0+1,z0+1),at(x0+1,y0+1,z0+1),fx),fy),fz);
+    }
+    // The density at a world point (metres) at a game time: the whole field drifts with the map's wind.
+    float densityAt(float x,float y,float z,float time) const{
+        if(hills.empty()||noise.empty())return 0;
+        const float h=(y-bottom())/thickness();if(h<=0||h>=1)return 0;
+        const float px=x-driftX*time,pz=z-driftZ*time;
+        const float hill=hillAt(px/hillsPeriod,pz/hillsPeriod),fillNoise=fill>0?noiseAt(px/fillPeriod,.61f,pz/fillPeriod):0;
+        if(hill<=0&&clouds::cloudFill(fillNoise,fill)<=0)return 0;
+        const float clear=noiseAt(px/clearPeriod,.37f,pz/clearPeriod);
+        const float shape=noiseAt(px/shapePeriod,y/shapePeriod,pz/shapePeriod);
+        const float detail=noiseAt(px/detailPeriod+.31f,y/detailPeriod+.17f,pz/detailPeriod+.53f);
+        return clouds::cloudPointDensity(hill,fillNoise,fill,clear,clearShare,shape,detail,h);
+    }
+};
+// Where in its pixel each frame's rays go (-0.5 to 0.5 across and down): the Halton sequence in
+// bases 2 and 3, eight frames long, so the small cloud picture builds up finer detail over them.
+inline std::array<float,2> cloudSubPixelOffset(uint32_t frame){
+    auto halton=[](uint32_t index,uint32_t base){float f=1,r=0;while(index>0){f/=float(base);r+=f*float(index%base);index/=base;}return r;};
+    const uint32_t i=frame%8+1;return {halton(i,2)-.5f,halton(i,3)-.5f};
+}
+// A respawn or a new view puts the camera somewhere else: the clouds start afresh.
+inline bool cloudCameraJumped(float moved){return moved>VolumetricCloudLook::jump;}
+// The room around the camera the clouds are never drawn in front of: the cockpit and anything
+// close, or the player's own vehicle seen from behind, out to its far side when that is further.
+inline float cloudClearAround(float ownVehicleFarSide){return std::max(VolumetricCloudLook::clearAround,ownVehicleFarSide);}
+// The colour inside a cloud: as bright as the lit cloud, but white rather than the map's sky and
+// fog colours (a desert's beige), keeping a quarter of the sun's own tint (a low sun's warmth).
+inline std::array<float,3> cloudInsideColour(const float lit[3],const float sun[3]){
+    const auto luma=[](const float* c){return .2126f*c[0]+.7152f*c[1]+.0722f*c[2];};
+    const float sunLuma=std::max(luma(sun),1e-4f);
+    std::array<float,3> c{};
+    for(int i=0;i<3;++i)c[i]=1+(sun[i]/sunLuma-1)*.25f;
+    const float scale=luma(lit)/std::max(luma(c.data()),1e-4f);
+    for(auto& x:c)x*=scale;
+    return c;
+}
+// The reduced-size buffer the clouds are drawn into, and the steps along each ray.
+struct CloudBuffer {int width,height,steps;};
+inline CloudBuffer cloudBuffer(int drawableWidth,int drawableHeight,bool strong){
+    const int share=strong?2:4;
+    return {std::max(1,drawableWidth/share),std::max(1,drawableHeight/share),strong?48:32};
+}
+// The map's fog, pulled in to the cloud's colour while the camera is inside a cloud (inside 0 to 1).
+struct CloudFogValues {float start,end,r,g,b;};
+inline CloudFogValues fogInsideCloud(CloudFogValues map,float inside,const float cloud[3]){
+    const float t=std::clamp(inside,0.f,1.f);
+    CloudFogValues out=map;
+    out.start=map.start*(1-t);
+    out.end=std::min(map.end,map.end+(60-map.end)*t);
+    out.r=map.r+(cloud[0]-map.r)*t;out.g=map.g+(cloud[1]-map.g)*t;out.b=map.b+(cloud[2]-map.b)*t;
+    return out;
+}
+}

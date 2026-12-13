@@ -4,7 +4,7 @@
 
 Play **Battlefield 1942** natively on an Apple Silicon Mac. OpenBF42 uses Metal and loads maps, vehicles, sounds and menus from your own copy of the game. You can play co-op with bots, join existing legacy servers and use legacy mods.
 
-**[Download the Apple Silicon app](https://github.com/Toresu45/openbf42-client/releases/download/v0.50.67/OpenBF42-Client-215-arm64.zip)** · [Installation guide](INSTALL.md) · [Release notes](https://github.com/Toresu45/openbf42-client/releases/tag/v0.50.67)
+**[Download the Apple Silicon app](https://github.com/Toresu45/openbf42-client/releases/download/v0.50.100/OpenBF42-Client-248-macOS-arm64.zip)** · [Installation guide](INSTALL.md) · [Release notes](https://github.com/Toresu45/openbf42-client/releases/tag/v0.50.100)
 
 [![Listed on Decomp Buddy](https://decompbuddy.com/badge.svg)](https://decompbuddy.com/games/battlefield-1942-pc-windows)
 [![Install With Decomp Buddy](https://decompbuddy.com/install-button.svg)](https://decompbuddy.com/games/battlefield-1942-pc-windows?install)
@@ -75,9 +75,9 @@ For online play, open **Multiplayer → Internet**. Input CD keys when prompted.
 
 ## What to expect
 
-This is a preview. Co-op and online (conquest only) play work, with differences in bot behavior and possibly network synchronization.
+This preview supports co-op, online Conquest and Capture the Flag on supported maps. Local Capture the Flag runs without bots. Choose **Game → Change Log** to see the changes since build 215. The same window opens once after an upgrade.
 
-All gameplay functionality should be present. **Only conquest and co-op gameplay modes are currently implemented.**
+Choose **Game → Record Matches** before a round to save it. **Open Match Replay** lets you watch the recorded view, orbit a player or vehicle, or fly freely.
 
 ## Known Problems
 
@@ -90,7 +90,9 @@ Many settings and options are disabled because they are not needed or irrelevant
 
 ## Mods
 
-Compatibility varies by mod. So far **Desert Combat 0.7 and final appear to be 100% working**, Forgotten Hope, Eve of Destruction, and Interstate 82 run, but are only partially tested and may not work in co-op or online.
+Compatibility varies by mod, map and mode. Desert Combat, DC Final, Forgotten Hope, Eve of Destruction and Interstate 82 have partial coverage.
+
+Use **OpenBF42 Client → Import Games…** to select your installed Battlefield Vietnam or Codename Eagle folder in Finder. The app converts it locally and adds it to Custom Game. [Folder requirements and instructions](INSTALL.md#local-game-imports). No game or mod data is included.
 
 ## Expansion Packs
 
@@ -124,6 +126,6 @@ Install the Apple Command Line Tools (`xcode-select --install`) on an Apple Sili
 make -j4 app
 ```
 
-The app is written to the parent directory. The first build downloads FFmpeg 7.1.5 and verifies its SHA-256. For an offline build, set `OPENBF42_FFMPEG_SOURCE` to a copy of that source tarball. With your game executable beside your installed data, set `OPENBF42_DATA_DIR` to that `Data` folder and run `make test` for the core checks. Automated client checks mute the audio output while keeping the mixer active. To build the downloadable ZIP, run `make release-zip`. [Set up the game files](INSTALL.md) before play.
+The app is written to the parent directory. The first build downloads FFmpeg 7.1.5 and CPython 3.14.11 and verifies their SHA-256 digests. For an offline build, set `OPENBF42_FFMPEG_SOURCE` and `OPENBF42_PYTHON_SOURCE` to the matching .tar.xz source archives. With your game executable beside your installed data, set `OPENBF42_DATA_DIR` to that `Data` folder and run `make test` for the core checks. Automated client checks mute the audio output while keeping the mixer active. To build the downloadable ZIP, run `make release-zip`. [Set up the game files](INSTALL.md) before play.
 
 OpenBF42 is an independent project licensed under GPL-3.0-or-later. Players supply Battlefield 1942 and any expansion or mod content separately. [License](LICENSE) · [Third-party notices](THIRD_PARTY.md)

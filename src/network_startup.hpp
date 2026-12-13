@@ -122,6 +122,7 @@ struct ServerSetVehicleEvent { uint8_t playerId{}; uint16_t vehicleId{}; bool ma
 struct ServerTemporaryCameraEvent {uint16_t networkId{};};
 struct ServerExitVehicleEvent { uint8_t playerId{}; bool exitPlayer=false; };
 struct ServerHandlePickupEvent { uint8_t playerId{}; uint16_t itemNetworkId{}; };
+struct ServerFlagHolderEvent { bool holding{}; uint8_t playerId{}; };
 
 // Pure event encodings, including the seven-bit type, without block/datagram
 // framing. Calling these does not prove that the relevant world work is done.
@@ -148,7 +149,8 @@ using StartupEvent=std::variant<ServerSpecialGameEvent,ServerChatFragment,Server
                                 ServerGameStatusEvent,ServerScoreMessageEvent,ServerWeaponStatisticsEvent,
                                 ServerDatabaseCompleteEvent,ServerSetTeamEvent,ServerCreateObjectEvent,
                                 ServerCreatePlayerEvent,ServerSetPlayerNameEvent,ServerSetVehicleEvent,ServerExitVehicleEvent,ServerTemporaryCameraEvent,ServerHandlePickupEvent,
-                                ServerCreateMultipleObjectsEvent,ServerDestroyObjectEvent,ServerDestroyPlayerEvent>;
+                                ServerCreateMultipleObjectsEvent,ServerDestroyObjectEvent,ServerDestroyPlayerEvent,
+                                ServerFlagHolderEvent>; // Append only. Match recordings retain the variant index.
 struct StartupEventBlock {
     uint8_t index{};
     bool resent{};

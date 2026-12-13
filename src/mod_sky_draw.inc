@@ -13,7 +13,12 @@
                 const auto* samples=static_cast<const uint64_t*>(slot.buffer.contents);
                 unsigned visible=0;
                 for(unsigned j=0;j<5;++j)visible+=samples[j]!=0;
-                if(slot.goggles){goggleGlare=samples[0]!=0;glareForward=slot.forward;}
+                if(slot.goggles){
+                    goggleGlare=0;
+                    for(unsigned j=0;j<slot.exposure.size();++j)
+                        if(samples[j])goggleGlare=std::max(goggleGlare,slot.exposure[j]);
+                    glareForward=slot.forward;
+                }
                 else sunVisible=float(visible)/5;
                 lastSunEye=slot.eye;completedSunSequence=slot.sequence;
             }
@@ -23,9 +28,9 @@
     for(int i=0;i<3;++i){
         auto& slot=sunQueries[i];
         if(slot.command)continue;
-        if(!slot.buffer)slot.buffer=[device newBufferWithLength:5*sizeof(uint64_t) options:MTLResourceStorageModeShared];
+        if(!slot.buffer)slot.buffer=[device newBufferWithLength:std::max<size_t>(5,bf::goggleExposureBands)*sizeof(uint64_t) options:MTLResourceStorageModeShared];
         if(!slot.buffer)return;
-        memset(slot.buffer.contents,0,5*sizeof(uint64_t));
+        memset(slot.buffer.contents,0,std::max<size_t>(5,bf::goggleExposureBands)*sizeof(uint64_t));
         slot.sequence=++sunSequence;slot.command=command;slot.issued=false;slot.goggles=false;
         activeSunQuery=i;pass.visibilityResultBuffer=slot.buffer;return;
     }
@@ -77,7 +82,18 @@
     if(sunVisible<=0||!completedSunSequence||simd_distance_squared(eye,lastSunEye)>625)return;
     const auto layer=[self skyLayerAt:eye];
     simd::float4 sample={0,0,0,0};
-    if(cloudTexture&&layer.z>0){
+    if(cloudTexture&&cloudHillsTexture&&cloudNoiseTexture){
+        const auto span=bf::clouds::cloudSlabSpan(eye.y,modSky.sun.y,cloudField.bottom(),cloudField.top(),cloudField.fadeEnd);
+        const float step=(span.y-span.x)/48;
+        float opticalDepth=0;
+        for(unsigned i=0;step>0&&i<48;++i){
+            const float distance=span.x+(i+.5f)*step;
+            const auto p=eye+distance*modSky.sun;
+            opticalDepth+=cloudField.densityAt(p.x,p.y,p.z,surfaceState.x)*step*
+                bf::clouds::cloudHorizonFade(distance,cloudField.fadeStart,cloudField.fadeEnd);
+        }
+        opacity*=std::exp(-cloudField.extinction*opticalDepth);
+    }else if(cloudTexture&&layer.z>0){
         sample.xy=layer.xy+modSky.sun.xz*(layer.z/modSky.sun.y);
         sample.z=layer.w*simd_smoothstep(.12f,.38f,modSky.sun.y);
     }

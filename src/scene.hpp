@@ -11,6 +11,7 @@ namespace bf {
 struct Terrain;
 using V3=simd::float3;using V2=simd::float2;using M4=simd::float4x4;
 struct MeshVertex {V3 position,normal;V2 uv;V2 spriteOffset={0,0};};
+struct MeshTangentFrame { V3 tangent,bitangent; };
 struct MeshPart {
     std::string material,texture;std::vector<MeshVertex> vertices;std::vector<uint32_t> indices;
     // Authored StandardMesh/Default states. Existing scenery keeps its prior
@@ -28,6 +29,13 @@ struct MeshPart {
     // ShaderManager::load fallback for an absent subshader, not a substituted
     // texture. The renderer uses its authored DefaultShader solid color.
     bool defaultShader=false;
+    std::string normalMap,glossMap;
+    std::vector<MeshTangentFrame> tangentFrame;
+    // A skin may be posed before its renderer is created. The normal map's
+    // authored axes still refer to this original geometry.
+    std::vector<V3> skinBindPositions;
+    bool worldSpaceNormal=false;
+    float normalMapXSign=1;
 };
 struct Triangle {V3 a,b,c;uint16_t material=0;};
 struct Mesh {

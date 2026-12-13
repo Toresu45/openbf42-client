@@ -19,6 +19,7 @@ struct ObjectProjectileTemplate143;
 struct ObjectPcoTemplate143;
 struct ObjectSpringTemplate151;
 struct ObjectKitTemplate151;
+struct ObjectFlagTemplate237;
 struct ObjectFireArmsTemplate151;
 struct ObjectKitPartTemplate151;
 struct ObjectFloaterTemplate149;
@@ -72,6 +73,7 @@ struct ObjectTemplateDeclaration {
     std::shared_ptr<ObjectStationCameraTemplate150> stationCamera;
     std::shared_ptr<SupplyDepotDefinition> supplyDepot;
     std::shared_ptr<FlagBaseTemplate> flagBase;
+    std::shared_ptr<ObjectFlagTemplate237> flag;
     std::shared_ptr<ObjectSpawnPointTemplate153> spawnPoint;
     std::shared_ptr<VehicleSonar> sonar;
     std::shared_ptr<ObjectAnimatedTemplate150> animated;

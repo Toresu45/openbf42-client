@@ -3,7 +3,9 @@
 #include "gameplay_audio.hpp"
 #include "object_sound_language.hpp"
 #include "sound_script_path.hpp"
+#include "sound_listener.hpp"
 #include "effect_child_placement.hpp"
+#include "soldier_collision.hpp"
 #include "vehicle_damage.hpp"
 #include <limits>
 #include <algorithm>
@@ -196,7 +198,7 @@ void GameplaySoundBank::parse(Vfs& v,const std::string& path,const std::string& 
                 // An effect without its recognized EndEffect was never added.
                 effect.reset();
                 patch->layers.emplace_back();layer=&patch->layers.back();
-                layer->sound.path=originalArchivePath(paths.expand(arg));layer->sound.minDistance=1;
+                layer->sound.path=originalArchivePath(paths.expand(soundRecordingName(arg,in)));layer->sound.minDistance=1;
                 continue;
             }
             if(!layer)throw std::runtime_error(file+":"+std::to_string(lineNumber)+": "+key+" before original recording");
@@ -341,7 +343,7 @@ void GameplaySoundScene::move(uint64_t owner,V3 position){for(auto& p:patches)if
 void GameplaySoundScene::move(uint64_t owner,M4 pose){for(auto& p:patches)if(p.owner==owner){p.pose=pose;p.position=pose.columns[3].xyz;}}
 void GameplaySoundScene::update(float dt,M4 listener,const BoundSoundLookup& source) {
     demand(dt>=0&&std::isfinite(dt),"Invalid gameplay audio clock");clock+=dt;if(clock<1.f/15)return;dt=clock;clock=0;
-    auto inverse=originalRigidInverse(listener);
+    const HorizontalSoundListener heading(listener);
     for(auto& p:patches) {
         if(!p.enabled)continue;p.controls.time+=dt;if(p.controls.release>=0)p.controls.release+=dt;
         auto velocitySample=p.engineVelocity;
@@ -375,7 +377,7 @@ void GameplaySoundScene::update(float dt,M4 listener,const BoundSoundLookup& sou
                     voice.pitch=sound.pitch(controls)+voice.randomPitch;
                 }
                 voice.pitchClock+=dt;if(voice.pitchClock>1.f/15){voice.pitch=sound.pitch(controls)+voice.randomPitch;voice.pitchClock=0;}
-                auto spatial=(sound.spatial&&!p.attachToListener)?retailMacSoundSpatial(layerDelta,originalTransformPoint(inverse,position),sound.minDistance):std::array<float,3>{1,1,1};
+                auto spatial=(sound.spatial&&!p.attachToListener)?retailMacSoundSpatial(layerDelta,heading.local(layerDelta),sound.minDistance):std::array<float,3>{1,1,1};
                 voice.left=retailMacSoundGain(volume*volumes.global,spatial[2],spatial[0]);voice.right=retailMacSoundGain(volume*volumes.global,spatial[2],spatial[1]);
             }else if(volume<=0){
                 if(l.finishSample&&voice.active)voice.finishAfterSample=true;
@@ -500,6 +502,14 @@ VehicleEffectSounds VehicleEffectSounds::load(Vfs& v,const VehicleModels& models
     auto useMaterial=[&](uint32_t id){auto i=materials.materials.find(id);if(i==materials.materials.end())i=materials.materials.find(0);if(i!=materials.materials.end())usedAttackGroups.insert(i->second.attack);};
     for(const auto& model:models.vehicles)for(const auto& node:model.nodes)if(node.properties.count("material"))useMaterial(uint32_t(node.scalar("material")));
     for(const auto& [name,mesh]:models.meshes)for(const auto& triangle:mesh.collision)useMaterial(triangle.material);
+    const auto vehicleAttackGroups=usedAttackGroups;
+    const SoldierCollisionPoints soldier;
+    std::set<uint32_t> soldierDefenseGroups;
+    for(const auto& p:soldier.points()){
+        auto i=out.materialGroups.find(p.material);
+        if(i==out.materialGroups.end())i=out.materialGroups.find(0);
+        if(i!=out.materialGroups.end())soldierDefenseGroups.insert(i->second.second);
+    }
     useMaterial(0);useMaterial(1);
     for(auto material:additionalAttackMaterials)useMaterial(material);
     std::optional<uint32_t> attack,defense;std::set<std::string> active;
@@ -519,7 +529,25 @@ VehicleEffectSounds VehicleEffectSounds::load(Vfs& v,const VehicleModels& models
         active.erase(file);
     };
     readMatrix("bf1942/game/materialmanagersettings.con");
-    for(const auto& [cell,entries]:out.collisionCells)if(usedAttackGroups.count(cell.first))for(const auto& [angle,name]:entries)ensureEffect(name);
+    for(const auto& [cell,entries]:out.collisionCells)if(usedAttackGroups.count(cell.first))for(const auto& [angle,name]:entries){
+        const auto& sounds=ensureEffect(name);
+        if(!vehicleAttackGroups.count(cell.first)||!soldierDefenseGroups.count(cell.second))continue;
+        for(const auto& placement:sounds){
+            auto performance=bank.performances.find(placement.performance);
+            if(performance==bank.performances.end())continue;
+            for(const auto& patch:performance->second.patches)for(const auto& layer:patch.layers){
+                if(!layer.sound.sample||!layer.sound.volume)continue;
+                // A multiplicative distance ramp which stays at zero gives an
+                // exact outer bound. A mod without such a ramp stays unbounded.
+                float range=std::numeric_limits<float>::infinity();
+                for(const auto& e:layer.sound.effects)
+                    if(e.source==SoundEnvelope::Source::Distance&&!e.pitch&&!e.linear&&e.parameters[2]+e.parameters[3]==0)
+                        range=std::min(range,std::max(e.parameters[0],e.parameters[1]));
+                range+=simd_length(placement.relative.columns[3].xyz)+simd_length(layer.relativePosition);
+                out.soldierImpactRange_=std::max(out.soldierImpactRange_,range);
+            }
+        }
+    }
     return out;
 }
 ArmorSoundSelection VehicleEffectSounds::select(const VehicleNode& node,float hp,int material,bool water) const {
